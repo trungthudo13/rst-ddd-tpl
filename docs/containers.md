@@ -78,10 +78,11 @@ SemVer build metadata's `+` becomes `_` in image tags. Release tags are limited 
 120 characters, leaving room for `builder-` within Docker's 128-character limit.
 Each publication summary reports its tags and the digest for an exact pull.
 
-Publishing requires a private GHCR package and repository Actions access. The
-[visibility check](../.github/workflows/scripts/private_package.py) rejects an
-accessible existing package with another visibility. Authenticate pulls and grant
-consuming repositories access to the package. Forks use their own repository path.
+Publishing uses `GITHUB_TOKEN` with `packages: write`; grant the repository Actions
+access to existing packages. Public and private GHCR packages are supported.
+Public images allow anonymous pulls; authenticate private pulls and grant consuming
+repositories package access. Manage visibility in GHCR package settings. Forks use
+their own repository path.
 
 ## CI steps and debugging
 
@@ -93,7 +94,7 @@ consuming repositories access to the package. Forks use their own repository pat
 | [push-image.yml](../.github/workflows/push-image.yml) | Release validation → lint/tests → native builds → builder/runtime manifests and summaries |
 
 Open the failed job's named step to locate the failing check. Build jobs separate
-native-architecture validation, package access, builder compilation, runtime
+native-architecture validation, registry login, builder compilation, runtime
 compilation, and digest upload. Publishing validates exactly two architecture
 digests before creating each manifest; helper tests exercise malformed artifacts
 and Docker failures without contacting a registry. Rerun failed jobs for transient

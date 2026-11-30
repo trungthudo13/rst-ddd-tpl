@@ -7,10 +7,8 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError, URLError
 
 import prepare_release
-import private_package
 import report_image
 
 
@@ -102,77 +100,6 @@ class ReleaseTests(unittest.TestCase):
                     with patch.dict(os.environ, environment, clear=True), redirect_stderr(io.StringIO()):
                         self.assertEqual(prepare_release.main(), 1)
                     self.assertFalse(output.exists())
-
-
-class PackageTests(unittest.TestCase):
-    def test_private_package_for_organizations_and_users(self):
-        for owner_type, scope in [("Organization", "orgs"), ("User", "users")]:
-            with self.subTest(owner_type=owner_type):
-                with patch.object(private_package, "read_api", side_effect=[
-                    {"type": owner_type}, {"visibility": "private"},
-                ]) as read, redirect_stdout(io.StringIO()):
-                    private_package.require_private_package("Owner/Repo", "https://api.github.com", "test-token")
-                self.assertEqual(read.call_args_list[0].args[0], "users/owner")
-                self.assertEqual(read.call_args_list[1].args[0], f"{scope}/owner/packages/container/repo")
-
-    def test_non_private_or_unspecified_visibility_is_rejected(self):
-        for visibility in ["public", "internal", None]:
-            with self.subTest(visibility=visibility):
-                with patch.object(private_package, "read_api", side_effect=[
-                    {"type": "Organization"}, {"visibility": visibility},
-                ]):
-                    with self.assertRaisesRegex(ValueError, "Private visibility"):
-                        private_package.require_private_package("owner/repo", "https://api.github.com", "test-token")
-
-    def test_missing_package_can_be_created_private(self):
-        missing = HTTPError("https://api.github.com/package", 404, "Not found", {}, None)
-        with patch.object(private_package, "read_api", side_effect=[{"type": "Organization"}, missing]):
-            with redirect_stdout(io.StringIO()) as output:
-                private_package.require_private_package("owner/repo", "https://api.github.com", "test-token")
-        self.assertIn("defaults to private", output.getvalue())
-
-    def test_owner_lookup_failure_is_not_treated_as_a_missing_package(self):
-        missing = HTTPError("https://api.github.com/owner", 404, "Not found", {}, None)
-        with patch.object(private_package, "read_api", side_effect=missing):
-            with self.assertRaises(HTTPError):
-                private_package.require_private_package("owner/repo", "https://api.github.com", "test-token")
-
-    def test_permission_and_server_failures_stop_publication(self):
-        for status in [401, 403, 422, 429, 500, 503]:
-            with self.subTest(status=status):
-                error = HTTPError("https://api.github.com/package", status, "Failure", {}, None)
-                with patch.object(private_package, "read_api", side_effect=[{"type": "Organization"}, error]):
-                    with self.assertRaises(HTTPError):
-                        private_package.require_private_package("owner/repo", "https://api.github.com", "test-token")
-
-    def test_unsupported_owner_is_rejected(self):
-        with patch.object(private_package, "read_api", return_value={"type": "Bot"}):
-            with self.assertRaisesRegex(ValueError, "Unsupported"):
-                private_package.require_private_package("owner/repo", "https://api.github.com", "test-token")
-
-    def test_api_authentication_is_sent_in_headers(self):
-        with patch.object(private_package, "urlopen", return_value=io.BytesIO(b'{"type":"Organization"}')) as request:
-            self.assertEqual(private_package.read_api("users/owner", "https://api.github.com", "test-token"), {"type": "Organization"})
-        call = request.call_args
-        self.assertEqual(call.args[0].get_header("Authorization"), "Bearer test-token")
-        self.assertNotIn("test-token", call.args[0].full_url)
-        self.assertEqual(call.kwargs["timeout"], 30)
-
-    def test_main_returns_failure_without_printing_the_token(self):
-        for error in [
-            HTTPError("https://api.github.com/owner", 403, "Forbidden", {}, None),
-            URLError("unavailable"), ValueError("Private visibility required"),
-        ]:
-            with self.subTest(error=type(error).__name__):
-                environment = {
-                    "GITHUB_REPOSITORY": "owner/repo", "GITHUB_API_URL": "https://api.github.com",
-                    "GH_TOKEN": "test-token",
-                }
-                with patch.dict(os.environ, environment, clear=True), patch.object(
-                    private_package, "read_api", side_effect=error,
-                ), redirect_stderr(io.StringIO()) as stderr:
-                    self.assertEqual(private_package.main(), 1)
-                self.assertNotIn("test-token", stderr.getvalue())
 
 
 class SummaryTests(unittest.TestCase):
