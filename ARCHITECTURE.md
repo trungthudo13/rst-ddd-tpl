@@ -13,9 +13,7 @@ affected scoped `AGENTS.md` before changing code.
 .
 ├── Cargo.toml                    # Root app package and workspace
 ├── Cargo.lock                    # Reproducible dependency resolution
-├── build.rs                      # Versioned Protobuf generation into OUT_DIR
 ├── tools/rslint/                 # Repository rules and workspace Clippy
-├── proto/item/v1/item.proto      # Existing Item gRPC contract
 ├── src/                         # Executable, presentation, and composition root
 │   ├── main.rs                  # Tokio entry point and source namespaces
 │   ├── bootstrap.rs             # Configuration, providers, and lifecycle
@@ -26,14 +24,13 @@ affected scoped `AGENTS.md` before changing code.
 │   ├── openapi.rs               # Host-selected OpenAPI document
 │   ├── server.rs                # Listener and graceful shutdown
 │   ├── api/                     # HTTP handlers, schemas, mappers, and errors
-│   ├── internal/                # Item gRPC handlers, mappers, and bindings
 │   ├── state.rs                 # Injected ItemHandlers bundle
 │   ├── tests/                   # Mapper, middleware, and handler unit tests
 │   └── integration_tests.rs     # Registers private-host integration suites
-├── tests/host/                  # Host routes, Swagger, CRUD, and gRPC clients
+├── tests/host/                  # Host routes, Swagger, and CRUD
 └── apps/
     ├── shared/                  # Infrastructure interfaces, errors, enums, constants
-    ├── domain/                  # Entities, invariants, models, and domain mappers
+    ├── domain/                  # Entities, invariants, and business behavior
     ├── application/             # Commands, queries, use cases, and input mappers
     └── infrastructure/          # Outbound adapters, rows, mappers, and migrations
 ```
@@ -59,9 +56,9 @@ no layer dependencies. Associated types keep domain entities out of shared.
 
 Presentation consumes application/domain contracts and injected state. Keep
 shared, infrastructure, providers, and host configuration/registration imports
-out of `src/api/`, `src/internal/`, and `src/state.rs`. These are source-module
-boundaries within the root package, governed by the scoped instructions; Cargo
-still enforces the dependency direction between the four libraries.
+out of `src/api/` and `src/state.rs`. These source-module boundaries within the
+root package follow the scoped instructions; Cargo still enforces the dependency
+direction between the four libraries.
 
 ## Layer responsibilities
 
@@ -69,23 +66,41 @@ still enforces the dependency direction between the four libraries.
 | --- | --- | --- |
 | [Root host modules](src/AGENTS.md) | Startup, configuration, DI, route/service selection, prefixes, OpenAPI assembly, Swagger UI, middleware, listeners | Business rules, persistence queries, endpoint conversion |
 | [Shared](apps/shared/AGENTS.md) | Provider-independent ports, one service error enum, every enum and named constant | Entities, workflows, DTOs, adapters, framework types |
-| [Domain](apps/domain/AGENTS.md) | Entities, identity, invariants, behavior, domain snapshots and their mappers | SQL, network calls, commands, DTOs, provider implementations |
-| [Application](apps/application/AGENTS.md) | Command/query inputs, orchestration, shared port consumption, application mappers | HTTP/gRPC, persistence rows, provider SDKs, duplicated business rules |
-| [Infrastructure](apps/infrastructure/AGENTS.md) | Connections, migrations, persistence/provider models, adapters and their mappers | Business policy, inbound handlers, use-case orchestration |
-| [Root presentation modules](src/api/AGENTS.md) | Relative routes, HTTP/gRPC handlers, schemas, transport mapping, operation metadata | Providers, host prefixes, Swagger UI, environment configuration, listeners, business rules |
+| [Presentation](src/api/AGENTS.md) | Receive requests, validate request format, invoke use cases, and map responses to HTTP/gRPC | Business rules, use-case orchestration, transaction boundaries, providers, host configuration |
+| [Application](apps/application/AGENTS.md) | Execute use cases, orchestrate domain objects, manage transaction boundaries, and coordinate dependencies | Transport protocols, persistence rows, provider SDKs, duplicated business rules |
+| [Domain](apps/domain/AGENTS.md) | Enforce business rules, invariants, and state transitions | SQL, network calls, commands, transport DTOs, provider implementations |
+| [Infrastructure](apps/infrastructure/AGENTS.md) | Implement persistence, messaging, caching, and external integrations | Business policy, inbound handlers, use-case orchestration, decisions about transaction scope |
+
+Presentation currently implements HTTP only. HiQLite persistence is the only
+implemented infrastructure integration; messaging, caching, and external clients
+remain extension points. Shared supplies provider-independent contracts, and the
+root host composes the implementations.
+
+Presentation checks request format, such as JSON field types and UUID syntax.
+Domain checks business meaning, such as nonblank Item titles, and protects valid
+state transitions. Application invokes that domain behavior before storing new
+or changed entity data through shared repository ports.
+
+Application defines which operations must commit or roll back together.
+Infrastructure implements database begin, commit, and rollback behind shared
+ports. Introduce a transaction port only when a use case needs atomic work across
+multiple repository calls; a sequence of calls alone provides no such guarantee.
+
+Current Item commands perform at most one database write per execution. Update
+reads the entity and writes its renamed state in separate calls; no transaction spans those
+calls, and updates use last-write-wins. The template has no transaction or
+unit-of-work port for grouping multiple writes. Delete commands call repository
+ports directly because Item currently defines no additional deletion business
+rule; any future deletion policy belongs in domain before the delete is invoked.
 
 `main.rs` starts Tokio and delegates to bootstrap. HiQLite first loads `.env`;
 bootstrap loads `AppConfig`, initializes tracing and the database, then registers
-use cases in `di.rs`. `routes.rs` mounts relative REST routers under `/api`, the
-existing Item gRPC service under `/internal`, and optional documentation routes.
-`middlewares/request.rs` applies tracing and the five-second timeout.
+use cases in `di.rs`. `routes.rs` mounts relative REST routers under `/api` and
+optional documentation routes. `middlewares/request.rs` applies tracing and the
+five-second timeout.
 `server.rs` serves HTTP/1 and HTTP/2, handles signals, and drains connections;
 bootstrap shuts the database down when serving exits. Routers and servers receive
 application settings rather than reading the process environment.
-
-The template retains its existing Item v1 gRPC demonstration. Add further internal
-services only for explicitly requested caller-to-receiver interactions; do not
-automatically mirror new REST operations.
 
 ## Module scope
 
@@ -94,8 +109,6 @@ automatically mirror new REST operations.
 | `shared/errors.rs` | One `Error` enum propagated through all layers; statuses remain transport-owned. |
 | `shared/ports/item_repository.rs` | Provider-independent Item persistence contract with associated `Entity`. |
 | `domain/entities/item.rs` | Private entity fields, title normalization, validated construction, and rename behavior. |
-| `domain/models/item_snapshot.rs` | Domain-owned public projection used by actual representation conversions. |
-| `domain/mappers/item.rs` | Entity ↔ snapshot conversion; reconstruction invokes validated entity construction. |
 | `application/commands/` and `queries/` | One input and constructor-injected handler per operation, exposing `execute`. |
 | `application/mappers/item.rs` | Create input ↔ entity conversion with explicit caller-provided identity and timestamp. |
 | `infrastructure/adapters/hiqlite/database.rs` | Node startup, embedded migrations, cleanup, and lifecycle. |
@@ -108,12 +121,7 @@ automatically mirror new REST operations.
 | `src/api/schemas/item/` | One JSON request or response DTO per file; declarations and metadata only. |
 | `src/api/mappers/item.rs` | REST schemas ↔ command/query inputs and domain results. |
 | `src/api/error.rs` | Transparent `ApiError` wrapper, exhaustive HTTP mapping, public responses, private logging. |
-| `src/state.rs` | Cloneable injected use-case bundle shared by REST and gRPC, without provider registration. |
-| `src/internal/service.rs` | Tonic service state and generated server construction. |
-| `src/internal/handlers/item.rs` and `item/` | Generated trait dispatcher and per-operation RPC handlers. |
-| `src/internal/mappers/` | Protobuf conversions and exhaustive gRPC status mapping. |
-| `src/internal/pb/item/v1.rs` | Versioned wrapper around bindings generated by root `build.rs`. |
-| `proto/<module>/v<major>/` | Versioned wire contracts that clients can share independently. |
+| `src/state.rs` | Cloneable injected use-case bundle for HTTP handlers, without provider registration. |
 | Root and library `src/tests/` | Unit tests at the owning boundary; no full host workflows in root unit tests. |
 | `tests/host/` | Host integration suites, registered through `src/integration_tests.rs` to access private host modules. |
 
@@ -139,22 +147,25 @@ cases, so they belong in presentation. Infrastructure owns outbound mechanisms.
 | Type | Example | Boundary |
 | --- | --- | --- |
 | Domain entity | `Item` | Protected identity, title, creation time, and invariants |
-| Domain business model | `ItemSnapshot` | Domain projection with validated reconstruction, without a wire contract |
 | Persistence model | `ItemRow` | Private database row mapped through infrastructure mappers |
 | REST DTO | `CreateItemRequest`, `ItemView` | JSON contract only |
-| Protobuf DTO | `pb::item::v1::ItemReply` | Generated wire contract only |
 | Command/query | `UpdateItemCommand`, `GetItemQuery` | Application input independent of transport |
-| Schema | Migration SQL or `.proto` | Stored or exchanged structure |
+| Schema | Migration SQL | Stored or exchanged structure |
 
 Item has a UUID, a trimmed nonblank title, and a creation time in Unix
 milliseconds. Rename preserves identity and creation time. UUID/time allocation
 belongs to application. Add domain services, events, or value objects when actual
 business behavior needs them.
 
+`Item` is the single domain representation. Application, presentation, and
+infrastructure mappers use its public getters and validated `Item::new`
+constructor directly. Add another domain representation only when an actual use
+case needs different data.
+
 ## Item request flow
 
 ```text
-POST /api/items or /internal/item.v1.ItemInternal/CreateItem
+POST /api/items
   -> presentation request DTO
   -> presentation mapper
   -> CreateItemCommand
@@ -165,7 +176,7 @@ POST /api/items or /internal/item.v1.ItemInternal/CreateItem
   -> HiqliteItemRepository and persistence mapper
   -> Item
   -> presentation response mapper
-  -> ItemView or ItemReply
+  -> ItemView
 ```
 
 Read, update, and delete use their own handlers. Update loads an entity and invokes
@@ -198,10 +209,9 @@ propagate it without layer-specific error enums or wrappers. `EmptyTitle`,
 preserve private diagnostics. Build tooling may use its own diagnostic contracts.
 
 Presentation exhaustively maps each variant without a catch-all arm. HTTP uses a
-transparent response newtype in `src/api/error.rs`; gRPC maps statuses under
-`src/internal/mappers/errors.rs`. Validation uses HTTP 400 / `InvalidArgument`,
-missing records use 404 / `NotFound`, and unexpected failures use 500 / `Internal`
-with `internal server error`. Provider details are logged privately.
+transparent response newtype in `src/api/error.rs`. Validation uses HTTP 400,
+missing records use 404, and unexpected failures use 500 with
+`internal server error`. Provider details are logged privately.
 `cargo lint --errors-only` audits these contracts independently.
 
 ## File and mapper conventions
@@ -218,20 +228,18 @@ with `internal server error`. Provider details are logged privately.
   reverse conversions; require explicit context for missing data or return a
   defined error. Do not silently invent values or claim a lossy mapping is reversible.
 - Presentation owns schemas ↔ commands/queries and response/domain conversions;
-  application owns its inputs ↔ domain values; domain owns entity ↔ business-model
-  projections; infrastructure owns persistence/provider ↔ domain conversions.
+  application owns its inputs ↔ domain values; infrastructure owns
+  persistence/provider ↔ domain conversions. Domain owns conversions between
+  distinct domain types when needed.
   Shared only maps its own contracts and foundational values without outward imports.
 - Mappers only change representation. Domain owns business rules and validation;
   use cases own allocation, ports, and orchestration; adapters own provider I/O.
 - Use `<module>.rs` and same-named child folders, never `mod.rs`. Namespace files
-  declare modules and re-exports, except the generated service trait dispatcher.
+  declare modules and re-exports.
 - Keep each command/query input with its handler. Do not call handlers from other
   handlers or introduce a generic handler framework or catch-all helper modules.
 - Group handlers, DTOs, entities, and contracts by business capability. Keep each
   request, response, query, and nested REST DTO in a separate file.
-- Keep `.proto` source under `proto/<module>/v<major>/` with matching package and
-  wrapper. Root `build.rs` generates into `OUT_DIR`. Preserve released field
-  numbers, semantics, and RPC paths; see [Protobuf rules](proto/AGENTS.md).
 
 ## Extending and verifying the template
 
@@ -242,10 +250,10 @@ and update host OpenAPI. Add internal protocols only for an actual interaction.
 Keep business invariants and provider behavior tested in their owning libraries.
 
 Root `src/tests/` holds mapper, middleware, and handler contract unit tests with
-controlled inputs/results. Root `tests/host/` holds mounted HTTP workflows,
-Swagger gating, and generated gRPC clients. `src/integration_tests.rs` registers
-those suites in the binary test harness without exposing private production
-modules. Provider tests use isolated temporary HiQLite nodes and clean shutdown.
+controlled inputs/results. Root `tests/host/` holds mounted HTTP workflows and
+Swagger gating. `src/integration_tests.rs` registers those suites in the binary
+test harness without exposing private production modules. Provider tests use
+isolated temporary HiQLite nodes and clean shutdown.
 
 Run from the workspace root:
 
@@ -266,8 +274,7 @@ exercise rejected and accepted patterns, including mapper namespace placement.
 
 Install Rust through rustup and the native C/C++ build tools for your platform.
 Cargo uses the pinned toolchain in `rust-toolchain.toml`, including rustfmt and
-Clippy. The build script supplies protoc; no system Protobuf compiler is required.
-HiQLite runs inside the service, so no separate database server is needed.
+Clippy. HiQLite runs inside the service, so no separate database server is needed.
 
 From the workspace root:
 
@@ -281,7 +288,7 @@ environment variables. The checked-in values describe a local single-node demo:
 
 | Setting | Default in `.env.tpl` | Purpose |
 | --- | --- | --- |
-| `APP_ADDR` | `127.0.0.1:13000` | Combined REST and plaintext HTTP/2 gRPC listener |
+| `APP_ADDR` | `127.0.0.1:13000` | HTTP listener |
 | `DEBUG` | `true` | Enable `/docs/swagger/` and `/docs/openapi.json` HTTP routes |
 | `RUST_LOG` | `info` | Tracing filter |
 | `HQL_NODE_ID` | `1` | HiQLite node identity |
@@ -326,46 +333,6 @@ OpenAPI uses `/api` as its server URL and keeps operation paths relative to it.
 With `DEBUG=true`, Swagger UI remains at `/docs/swagger/` and the document at
 `/docs/openapi.json`.
 
-### gRPC example
-
-The host mounts generated gRPC services under `/internal`. Clients must include
-that prefix before the generated service/method path. For a generated Tonic client,
-generate bindings from `proto/item/v1/item.proto` in the client project, then
-set its origin explicitly. The root service is a binary; clients share the
-Protobuf contract rather than depending on a presentation crate:
-
-```rust
-mod item {
-    tonic::include_proto!("item.v1");
-}
-
-use item::{
-    CreateItemRequest,
-    item_internal_client::ItemInternalClient,
-};
-
-let channel = tonic::transport::Endpoint::from_static("http://127.0.0.1:13000")
-    .connect()
-    .await?;
-let origin = "http://127.0.0.1:13000/internal".parse()?;
-let mut client = ItemInternalClient::with_origin(channel, origin);
-let request = CreateItemRequest { title: "First gRPC item".into() };
-let item = client
-    .create_item(request)
-    .await?
-    .into_inner();
-```
-
-Setting only the connection endpoint path does not prepend it to generated RPC
-requests. Direct grpcurl calls require a proxy that adds `/internal`; reflection
-is not enabled.
-
-`GetItem`, `UpdateItem`, `DeleteItem`, and `DeleteItems` use the same service and
-listener. Their request fields are defined in `proto/item/v1/item.proto`.
-Validation errors map to `InvalidArgument`, missing records to `NotFound`, and
-repository failures to a generic `Internal` status. The integration tests exercise
-the generated Tonic client over the combined HTTP/gRPC listener.
-
 ## Container image
 
 The Dockerfile separates dependency compilation from application source:
@@ -377,9 +344,9 @@ The Dockerfile separates dependency compilation from application source:
    `/usr/local/cargo` and compiled dependencies under `/build/target` remain in
    image layers, so downstream builds inherit them after pulling the image.
    These directories do not use BuildKit cache mounts. Cargo then removes the
-   dummy app and build script, preserving dependency artifacts while ensuring
-   real Protobuf generation runs even if the consumer matches the recipe's
-   placeholder package version.
+   dummy app artifacts, preserving dependency artifacts while ensuring the real
+   application compiles even if the consumer matches the recipe's placeholder
+   package version.
 4. `build` copies the real source over the recipe skeleton and compiles the root
    `app` binary with the same release settings and symbols stripped. By default
    it inherits the local `builder` stage; `BUILDER_IMAGE` can select a published
@@ -393,8 +360,8 @@ The Dockerfile separates dependency compilation from application source:
 The runtime contains no source, Cargo, compiler, or shell. The internal `base`
 stage is not published as a separate image.
 
-SQL migrations, generated Protobuf bindings, and Swagger assets are embedded at
-build time. Local env files, database state, Git history, and host build artifacts
+SQL migrations and Swagger assets are embedded at build time.
+Local env files, database state, Git history, and host build artifacts
 are excluded from the build context by `.dockerignore`.
 
 Build with Docker and the Buildx/BuildKit component:
@@ -422,8 +389,8 @@ docker run --rm --name app \
 
 The base declares HiQLite TCP ports `18100` and `18200` through `EXPOSE`.
 Downstream images declare their own application ports. This is image metadata;
-publish ports with `--publish` as needed. REST and plaintext HTTP/2 gRPC in the
-demo share the app listener on port `13000`.
+publish ports with `--publish` as needed. The demo's HTTP listener uses port
+`13000`.
 
 In `HQL_NODES`, each entry contains the node ID, Raft address, and HiQLite API
 address, in that order. Port `18100` carries Raft replication, leader elections,

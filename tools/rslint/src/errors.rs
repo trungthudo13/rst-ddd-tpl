@@ -42,7 +42,6 @@ mod mappers;
 const SHARED_FILE: &str = "apps/shared/src/errors.rs";
 const SHARED_ERROR: &[&str] = &["shared", "errors", "Error"];
 const HTTP_ADAPTER: &str = "src/api/error.rs";
-const GRPC_MAPPER: &str = "src/internal/mappers/errors.rs";
 const API_WRAPPER: &[&str] = &["app", "api", "error", "ApiError"];
 
 type Names = Vec<String>;
@@ -468,17 +467,6 @@ impl Inspector {
         ty.path(SHARED_ERROR)
     }
 
-    fn status_contract(
-        &self,
-        success: &Shape,
-        error: &Shape,
-    ) -> bool {
-        self.path.starts_with("src/internal/")
-            && (self.path.contains("/handlers/") || self.path.ends_with("/service.rs"))
-            && success.path(&["tonic", "Response"])
-            && error.path(&["tonic", "Status"])
-    }
-
     fn allowed(
         &self,
         error: &Shape,
@@ -501,9 +489,7 @@ impl Inspector {
                 || same(path, &["core", "result", "Result"]);
             let allowed = standard
                 && arguments.len() == 2
-                && (self.allowed(&arguments[1])
-                    || arguments[1] == Shape::Inferred
-                    || self.status_contract(&arguments[0], &arguments[1]));
+                && (self.allowed(&arguments[1]) || arguments[1] == Shape::Inferred);
             if !allowed {
                 self.report(
                     span,
@@ -532,14 +518,13 @@ impl Inspector {
         let variables = std::mem::take(&mut self.variables);
         let origins = std::mem::take(&mut self.origins);
         let mapper_target = self.mapper_target;
-        self.mapper_target = (self.path == HTTP_ADAPTER
+        self.mapper_target = self.path == HTTP_ADAPTER
             && signature.ident == "into_response"
             && self.self_type.as_ref().is_some_and(|ty| ty.path(API_WRAPPER))
             && self
                 .impl_trait
                 .as_ref()
-                .is_some_and(|path| same(path, &["axum", "response", "IntoResponse"])))
-            || (self.path == GRPC_MAPPER && signature.ident == "map_error");
+                .is_some_and(|path| same(path, &["axum", "response", "IntoResponse"]));
         for argument in &signature.inputs {
             match argument {
                 | FnArg::Typed(argument) => {
@@ -1206,7 +1191,7 @@ fn violations(sources: &[Source]) -> Vec<Violation> {
             test,
         );
         inspector.visit_file(&source.syntax);
-        if matches!(source.path.as_str(), HTTP_ADAPTER | GRPC_MAPPER) && !inspector.complete_match {
+        if source.path == HTTP_ADAPTER && !inspector.complete_match {
             inspector.report(
                 Span::call_site(),
                 "the central transport error adapter must explicitly match every shared::Error \

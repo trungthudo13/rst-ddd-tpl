@@ -4,10 +4,15 @@ Applies to `apps/application/`.
 
 ## Responsibility and rationale
 
-Own use cases: coordinate domain behavior and outbound ports, define workflow and
-transaction requirements, and return domain entities or explicit application
-outputs. Keeping orchestration here lets REST, gRPC, and future inbound adapters
-reuse the same behavior without knowing a database or provider.
+Execute use cases, orchestrate domain objects, manage transaction boundaries,
+and coordinate dependencies through shared ports. Return domain entities or
+explicit application results. Keeping orchestration here lets REST and future
+inbound adapters reuse the same behavior without knowing a database or provider.
+
+Define which operations must commit or roll back together. When a use case needs
+atomic work across multiple writes, coordinate it through a shared port whose
+implementation belongs to infrastructure. Keep database transaction APIs in
+infrastructure; separate repository calls do not automatically share a transaction.
 
 ## Commands and queries
 
@@ -32,7 +37,7 @@ reuse the same behavior without knowing a database or provider.
 ## Dependencies and outbound ports
 
 - Runtime dependencies are domain/shared and ordinary value libraries only.
-- Never import infrastructure, presentation, Axum, Tonic, HiQLite, SQL, or a
+- Never import infrastructure, presentation, Axum, HiQLite, SQL, or a
   provider SDK. Do not construct concrete databases, brokers, or clients.
 - Infrastructure interfaces for repositories, email, messaging, cache, service
   calls, or clocks belong in `shared/ports/`. Application defines the workflow
@@ -50,7 +55,7 @@ reuse the same behavior without knowing a database or provider.
 - Do not send messages or notifications directly through a provider.
 - Propagate domain and port failures as `shared::Error` without layer wrappers.
   Missing writes remain `Error::NotFound`; unexpected failures stay distinct.
-- Keep `ItemRow`, REST/gRPC DTOs, HTTP statuses, endpoints, and credentials outside
+- Keep `ItemRow`, REST DTOs, HTTP statuses, endpoints, and credentials outside
   this package.
 
 ## Mappers
@@ -64,7 +69,7 @@ reuse the same behavior without knowing a database or provider.
   processing and validation; mappings must preserve protected entity construction
   and invariants.
 - Transport schema ↔ command/query mappings belong in presentation. Application
-  mappers must not import REST, Protobuf, or persistence schema types.
+  mappers must not import REST or persistence schema types.
 - Required boundary mappers may have one consumer; other shared helpers still
   require the actual reuse specified above. Test both mapping directions and
   conversion failures.

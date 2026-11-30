@@ -9,6 +9,11 @@ shared errors, and all enum and named constant definitions. This is the common
 contract layer that use cases consume and concrete adapters implement. Projects can replace
 an adapter without changing its consumers or exposing a provider SDK to them.
 
+Support application dependency coordination and infrastructure implementations
+through shared ports. Request handling belongs to presentation, use-case and
+transaction orchestration to application, business rules to domain, and concrete
+persistence, messaging, caching, and external integrations to infrastructure.
+
 `Error` in `src/errors.rs` is the single runtime service error enum. Ports,
 domain behavior, and application use cases propagate it unchanged. Application
 and domain re-export it; transport statuses remain presentation-owned.
@@ -24,7 +29,7 @@ and domain re-export it; transport statuses remain presentation-owned.
   For example, `ItemRepository::Entity` is bound to `domain::Item` by the adapter
   and its consumers, without shared depending on domain.
 - Do not move entities or their business invariants into shared to satisfy a port.
-- Do not import Axum, Tonic, HiQLite, provider SDKs, HTTP statuses, or DTOs.
+- Do not import Axum, HiQLite, provider SDKs, HTTP statuses, or DTOs.
 - Do not add business workflows, adapter code, or unrelated convenience helpers.
 - Keep provider detail out of client-facing error mappings.
 - Presentation maps the errors exposed by application/domain into its own

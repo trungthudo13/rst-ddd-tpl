@@ -34,7 +34,7 @@ COPY --from=planner /build/recipe.json ./recipe.json
 # Store downloads and compiled dependencies in image layers for downstream builds.
 RUN cargo chef cook --locked --release --package app --bin app --recipe-path recipe.json
 
-# Remove the dummy build script using Cargo's current artifact layout.
+# Remove the dummy application artifacts while preserving compiled dependencies.
 RUN cargo clean --release --package app
 
 FROM ${BUILDER_IMAGE} AS build

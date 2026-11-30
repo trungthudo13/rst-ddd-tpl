@@ -2,6 +2,11 @@
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing code.
 
+Follow its [layer responsibilities](ARCHITECTURE.md#layer-responsibilities) in
+every scope. Presentation validates request format; domain enforces business
+rules. Application coordinates use cases and transaction boundaries;
+infrastructure implements the technical integrations.
+
 Do not add line, block, or documentation comments to `.rs` files. Run `cargo lint`
 to check Rust comments, mapper placement, inline struct arguments, and workspace
 Clippy. The repository checks report violations and never rewrite source files.
@@ -24,15 +29,13 @@ Follow the instructions for every affected scope:
 
 - [src/AGENTS.md](src/AGENTS.md): root app, presentation, DI, routing, and host configuration.
 - [src/api/AGENTS.md](src/api/AGENTS.md): Axum, DTOs, and HTTP error mapping.
-- [src/internal/AGENTS.md](src/internal/AGENTS.md): internal protocol boundaries.
 - [src/tests/AGENTS.md](src/tests/AGENTS.md): middleware and handler unit-test scope.
 - [apps/AGENTS.md](apps/AGENTS.md): library dependencies and layer boundaries.
 - [apps/shared/AGENTS.md](apps/shared/AGENTS.md): infrastructure interfaces and shared errors/values.
 - [apps/domain/AGENTS.md](apps/domain/AGENTS.md): entities, invariants, and business behavior.
 - [apps/application/AGENTS.md](apps/application/AGENTS.md): commands, queries, and use cases.
 - [apps/infrastructure/AGENTS.md](apps/infrastructure/AGENTS.md): technical adapters.
-- [tests/AGENTS.md](tests/AGENTS.md): host integration suites and generated gRPC clients.
-- [proto/AGENTS.md](proto/AGENTS.md): Protobuf contracts and versioning.
+- [tests/AGENTS.md](tests/AGENTS.md): host integration suites.
 
 Changes spanning layers must comply with all relevant instructions. Do not move
 responsibilities to another layer merely to avoid maintaining a boundary.

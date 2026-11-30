@@ -5,9 +5,16 @@ Applies to `src/api.rs` and `src/api/` in the root `app` package. Follow the
 
 ## Responsibility and boundaries
 
-Define Axum module routers, HTTP and health handlers, JSON schemas, operation
-metadata, and HTTP error mapping. Keep provider selection, configuration,
-Swagger UI, middleware configuration, and listeners in the root host modules.
+Receive requests, validate request format, invoke application use cases, and map
+responses to the transport protocol. This namespace implements HTTP through Axum
+routers, handlers, JSON schemas, operation metadata, and HTTP error mapping;
+future gRPC adapters follow the same presentation responsibility.
+
+Request-format validation covers payload shape, field types, and identifier
+syntax. Domain owns business validation, invariants, and state transitions;
+application owns orchestration and transaction boundaries. Keep provider
+selection, configuration, Swagger UI, middleware configuration, and listeners
+in the root host modules.
 
 - Consume application/domain contracts and injected `ItemHandlers`. Root package
   dependencies do not permit importing shared, infrastructure, providers, or

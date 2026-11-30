@@ -1,8 +1,4 @@
-use domain::{
-    Item,
-    ItemSnapshot,
-    mappers::item as domain_item,
-};
+use domain::Item;
 use uuid::Uuid;
 
 use crate::{
@@ -15,12 +11,7 @@ pub fn from_create(
     id: Uuid,
     created_at: i64,
 ) -> Result<Item, Error> {
-    let snapshot = ItemSnapshot {
-        id,
-        title: command.title,
-        created_at,
-    };
-    domain_item::from_snapshot(snapshot)
+    Item::new(id, command.title, created_at)
 }
 
 pub fn to_create(item: &Item) -> CreateItemCommand {

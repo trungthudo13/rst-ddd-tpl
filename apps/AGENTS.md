@@ -12,6 +12,20 @@ layers to run without a server or database.
 The root manifest defines the `app` package and the workspace. All packages under
 `apps/` are libraries; root `src/` owns presentation, the executable, and composition.
 
+## Layer responsibilities
+
+| Layer | Responsibility |
+| --- | --- |
+| Presentation | Receive requests, validate request format, invoke use cases, and map responses to HTTP/gRPC. |
+| Application | Execute use cases, orchestrate domain objects, manage transaction boundaries, and coordinate dependencies. |
+| Domain | Enforce business rules, invariants, and state transitions. |
+| Infrastructure | Implement persistence, messaging, caching, and external integrations. |
+
+Presentation currently exposes HTTP only. Shared supplies provider-independent
+contracts; the root host composes implementations. Application defines which
+operations must commit or roll back together; infrastructure implements database
+transaction mechanics through shared ports when a use case requires them.
+
 ## Dependency direction
 
 ```text
@@ -40,8 +54,7 @@ root app             -> application + domain + infrastructure + shared
   listeners, and configuration. Presentation provides endpoint/service definitions.
 - Keep business invariants out of adapters, transport handlers, and interceptors.
 - Use `<module>.rs` and same-named child folders rather than `mod.rs`.
-- Keep namespace files limited to declarations and re-exports. A generated gRPC
-  service trait dispatcher may delegate to operation handlers in its namespace.
+- Keep namespace files limited to declarations and re-exports.
 
 ## Error contracts
 
@@ -68,17 +81,20 @@ root app             -> application + domain + infrastructure + shared
   destination data, require explicit caller-supplied context or return an error;
   do not invent values or assume a lossy conversion can be reversed.
 - Mappers only convert representations. Business rules and business validation
-  belong in domain services. Preserve validated entity construction, value
-  semantics, optional values, and error handling.
+  belong in domain objects and services. Preserve validated entity construction,
+  value semantics, optional values, and error handling.
 - Business models are domain-owned service input/output values, distinct from
   transport schemas and infrastructure persistence models.
+- Use entity getters and validated constructors directly in boundary mappers.
+  Add another domain representation only when an actual use case needs different
+  data.
 
 | Owning layer | Required mappings |
 | --- | --- |
-| Presentation | REST/Protobuf schemas ↔ commands/queries; application results and domain business models ↔ response schemas |
-| Application | Commands/queries ↔ domain entities and domain service business models |
-| Domain | Entities ↔ business models and domain values |
-| Infrastructure | Persistence/provider models ↔ domain entities and business models |
+| Presentation | REST schemas ↔ commands/queries; application results and domain values ↔ response schemas |
+| Application | Commands/queries ↔ domain values |
+| Domain | Conversions between distinct domain types, when needed |
+| Infrastructure | Persistence/provider models ↔ domain values |
 | Shared | Shared-owned contract values ↔ foundational values, without importing other layers |
 
 ## Definition of done

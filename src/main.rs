@@ -2,7 +2,6 @@ pub mod api;
 mod bootstrap;
 mod config;
 mod di;
-pub mod internal;
 mod middlewares;
 mod openapi;
 mod routes;

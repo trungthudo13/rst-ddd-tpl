@@ -1,8 +1,4 @@
-use domain::{
-    Item,
-    ItemSnapshot,
-    mappers::item as domain_item,
-};
+use domain::Item;
 use hiqlite::Param;
 use shared::Error;
 use uuid::Uuid;
@@ -12,21 +8,15 @@ use crate::models::item::ItemRow;
 pub(crate) fn from_row(row: ItemRow) -> Result<Item, Error> {
     let id = Uuid::parse_str(&row.id)
         .map_err(|error| Error::Unexpected(format!("invalid stored item id: {error}")))?;
-    let snapshot = ItemSnapshot {
-        id,
-        title: row.title,
-        created_at: row.created_at,
-    };
-    domain_item::from_snapshot(snapshot)
+    Item::new(id, row.title, row.created_at)
         .map_err(|error| Error::Unexpected(format!("invalid stored item: {error}")))
 }
 
 pub(crate) fn to_row(item: &Item) -> ItemRow {
-    let snapshot = domain_item::to_snapshot(item);
     ItemRow {
-        id: snapshot.id.to_string(),
-        title: snapshot.title,
-        created_at: snapshot.created_at,
+        id: item.id().to_string(),
+        title: item.title().to_owned(),
+        created_at: item.created_at(),
     }
 }
 

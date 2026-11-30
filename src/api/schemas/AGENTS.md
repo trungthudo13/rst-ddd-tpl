@@ -3,6 +3,10 @@
 Applies to `src/api/schemas/` and its child modules. Follow the
 [HTTP presentation rules](../AGENTS.md).
 
+- Describe request and response formats for presentation. Extractors and mappers
+  validate request syntax and field types; domain objects enforce business rules,
+  invariants, and state transitions. Application use cases own orchestration and
+  transaction boundaries.
 - Group schemas by bounded context in folders such as `item/`. Keep each context's schemas in its own folder.
 - Within each context, define each request, response, query, and nested DTO in an
   independent file named after its type in snake case. For example,

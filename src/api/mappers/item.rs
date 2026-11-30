@@ -6,11 +6,7 @@ use application::{
     GetItemQuery,
     UpdateItemCommand,
 };
-use domain::{
-    Item,
-    ItemSnapshot,
-    mappers::item as domain_item,
-};
+use domain::Item;
 use uuid::Uuid;
 
 use crate::api::schemas::item::{
@@ -87,21 +83,15 @@ pub fn from_get(query: GetItemQuery) -> String {
 }
 
 pub fn to_view(item: &Item) -> ItemView {
-    let snapshot = domain_item::to_snapshot(item);
     ItemView {
-        id: snapshot.id.to_string(),
-        title: snapshot.title,
-        created_at: snapshot.created_at,
+        id: item.id().to_string(),
+        title: item.title().to_owned(),
+        created_at: item.created_at(),
     }
 }
 
 pub fn from_view(view: ItemView) -> Result<Item, Error> {
-    let snapshot = ItemSnapshot {
-        id: parse_id(&view.id)?,
-        title: view.title,
-        created_at: view.created_at,
-    };
-    domain_item::from_snapshot(snapshot)
+    Item::new(parse_id(&view.id)?, view.title, view.created_at)
 }
 
 fn parse_id(id: &str) -> Result<Uuid, Error> {

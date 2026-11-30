@@ -1696,18 +1696,9 @@ impl<'a> Inspector<'a> {
             }
         }
         if let Some(Expr::Match(value)) = single_expression(block) {
-            let output = match &signature.output {
-                | ReturnType::Type(_, ty) => type_path(ty),
-                | ReturnType::Default => None,
-            };
-            let output = output
-                .map(|path| self.catalog.resolve(&self.scope, &path_names(path)))
-                .unwrap_or_default();
             let string_conversion = matches!(name.as_str(), "parse" | "as_str")
                 && value.arms.iter().all(|arm| structural_value(&arm.body));
-            let transport_error = output.iter().any(|name| name == "tonic")
-                && output.last().is_some_and(|name| name == "Status");
-            if string_conversion || transport_error {
+            if string_conversion {
                 self.report(
                     signature.ident.span(),
                     "representation match must be implemented under mappers/",
@@ -2419,7 +2410,7 @@ impl<'ast> Visit<'ast> for Inspector<'_> {
                 && (self.scope.first().is_some_and(|name| {
                     matches!(name.as_str(), "application" | "infrastructure" | "shared")
                 }) || matches!(self.scope.as_slice(), [package, module, ..]
-                    if package == "app" && matches!(module.as_str(), "api" | "internal")))
+                    if package == "app" && module == "api"))
             {
                 for argument in &call.args {
                     if let Expr::Closure(closure) = argument

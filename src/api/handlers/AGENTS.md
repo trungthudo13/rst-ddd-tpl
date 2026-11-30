@@ -2,8 +2,10 @@
 
 Applies to this directory and child modules. Follow the [HTTP rules](../AGENTS.md).
 
-- Extract requests, delegate conversions to `api/mappers/`, invoke the injected
-  application handler, and return mapped results. Keep business behavior out.
+- Receive requests, validate request format through extractors and mappers,
+  invoke the injected application use case, and return mapped HTTP responses.
+  Delegate conversions to `api/mappers/`. Business rules and state transitions
+  belong to domain; orchestration and transaction boundaries belong to application.
 - Every `#[utoipa::path(...)]` annotation declares an explicit tag matching its
   business namespace: operations under `handlers/item/` use `tag = "item"`;
   `handlers/health.rs` uses `tag = "health"`.

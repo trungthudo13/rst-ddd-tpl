@@ -4,9 +4,9 @@ Applies to `apps/infrastructure/`.
 
 ## Responsibility and rationale
 
-Implement the infrastructure interfaces declared in `shared/ports/` using
-concrete providers. Own connection lifecycle,
-persistence, serialization, technical retry behavior, and provider error mapping.
+Implement persistence, messaging, caching, and external integrations through the
+interfaces declared in `shared/ports/`, using concrete providers. Own connection
+lifecycle, serialization, technical retry behavior, and provider error mapping.
 Keeping these mechanisms here allows databases and external services to change
 without changing domain behavior or application workflows.
 
@@ -41,7 +41,7 @@ port. Group technical namespaces by provider/protocol and then business module.
 
 - Do not implement business rules, aggregate behavior, use-case orchestration,
   or business decisions about TTL, delivery policy, or workflow.
-- Do not own inbound queue consumers, cron listeners, REST/gRPC DTOs, or handlers.
+- Do not own inbound queue consumers, cron listeners, REST DTOs, or handlers.
   Inbound adapters drive use cases and belong in presentation.
 - Keep SQL and persistence models inside this package. Validate reconstructed
   entities through the domain and never return `ItemRow` across the boundary.
@@ -51,6 +51,9 @@ port. Group technical namespaces by provider/protocol and then business module.
 - Do not hard-code deployment credentials, endpoints, or secrets in adapters.
 - Technical retries, serialization, rate limits, and provider error translation
   stay here; the application owns workflow and message/content decisions.
+- Implement database begin, commit, and rollback operations for transaction
+  boundaries defined by application use cases and expressed through shared ports.
+  Keep business decisions about which operations must be atomic in application.
 - Middleware/interceptors must not decide business outcomes. Inbound transport
   middleware belongs in presentation.
 - Use `<module>.rs` and same-named child folders, never `mod.rs`. Namespace files
