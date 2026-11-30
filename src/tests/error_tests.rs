@@ -28,6 +28,21 @@ async fn every_service_error_has_a_safe_http_response() {
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal server error",
         ),
+        (
+            Error::ObservabilityConfig("private configuration diagnostic".into()),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal server error",
+        ),
+        (
+            Error::ObservabilityInit("private initialization diagnostic".into()),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal server error",
+        ),
+        (
+            Error::ObservabilityShutdown("private shutdown diagnostic".into()),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal server error",
+        ),
     ];
     for (error, status, message) in cases {
         let response = ApiError::from(error).into_response();

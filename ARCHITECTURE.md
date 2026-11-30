@@ -29,7 +29,7 @@ affected scoped `AGENTS.md` before changing code.
 │   └── integration_tests.rs     # Registers private-host integration suites
 ├── tests/host/                  # Host routes, Swagger, and CRUD
 └── apps/
-    ├── shared/                  # Infrastructure interfaces, errors, enums, constants
+    ├── shared/                  # Contracts, errors, values, opt-in observability
     ├── domain/                  # Entities, invariants, and business behavior
     ├── application/             # Commands, queries, use cases, and input mappers
     └── infrastructure/          # Outbound adapters, rows, mappers, and migrations
@@ -65,7 +65,7 @@ direction between the four libraries.
 | Package or source boundary | Owns | Excludes |
 | --- | --- | --- |
 | [Root host modules](src/AGENTS.md) | Startup, configuration, DI, route/service selection, prefixes, OpenAPI assembly, Swagger UI, middleware, listeners | Business rules, persistence queries, endpoint conversion |
-| [Shared](apps/shared/AGENTS.md) | Provider-independent ports, one service error enum, every enum and named constant | Entities, workflows, DTOs, adapters, framework types |
+| [Shared](apps/shared/AGENTS.md) | Provider-independent ports, one service error enum, every enum and named constant; opt-in host observability | Entities, business workflows, DTOs, persistence adapters, inbound frameworks |
 | [Presentation](src/api/AGENTS.md) | Receive requests, validate request format, invoke use cases, and map responses to HTTP/gRPC | Business rules, use-case orchestration, transaction boundaries, providers, host configuration |
 | [Application](apps/application/AGENTS.md) | Execute use cases, orchestrate domain objects, manage transaction boundaries, and coordinate dependencies | Transport protocols, persistence rows, provider SDKs, duplicated business rules |
 | [Domain](apps/domain/AGENTS.md) | Enforce business rules, invariants, and state transitions | SQL, network calls, commands, transport DTOs, provider implementations |
@@ -99,7 +99,8 @@ use cases in `di.rs`. `routes.rs` mounts relative REST routers under `/api` and
 optional documentation routes. `middlewares/request.rs` applies tracing and the
 five-second timeout.
 `server.rs` serves HTTP/1 and HTTP/2, handles signals, and drains connections;
-bootstrap shuts the database down when serving exits. Routers and servers receive
+bootstrap shuts the database down when serving exits, then flushes and shuts down
+observability even when initialization or serving returns an error. Routers and servers receive
 application settings rather than reading the process environment.
 
 ## Module scope
@@ -108,6 +109,7 @@ application settings rather than reading the process environment.
 | --- | --- |
 | `shared/errors.rs` | One `Error` enum propagated through all layers; statuses remain transport-owned. |
 | `shared/ports/item_repository.rs` | Provider-independent Item persistence contract with associated `Entity`. |
+| `shared/observability.rs` and `shared/observability/` | Opt-in host logging configuration, console/OTLP pipeline, diagnostics, and shutdown guard. |
 | `domain/entities/item.rs` | Private entity fields, title normalization, validated construction, and rename behavior. |
 | `application/commands/` and `queries/` | One input and constructor-injected handler per operation, exposing `execute`. |
 | `application/mappers/item.rs` | Create input ↔ entity conversion with explicit caller-provided identity and timestamp. |
@@ -205,12 +207,14 @@ service locators. SQL, provider SDKs, and persistence models stay behind ports.
 Every runtime service failure is a variant of `shared::Error` in
 `apps/shared/src/errors.rs`; domain and application re-export it. All layers
 propagate it without layer-specific error enums or wrappers. `EmptyTitle`,
-`InvalidId`, `NotFound`, and `Unexpected` describe outcomes. Unexpected failures
+`InvalidId`, `NotFound`, and `Unexpected` describe Item outcomes.
+`ObservabilityConfig`, `ObservabilityInit`, and `ObservabilityShutdown` describe
+host logging failures. Unexpected failures
 preserve private diagnostics. Build tooling may use its own diagnostic contracts.
 
 Presentation exhaustively maps each variant without a catch-all arm. HTTP uses a
 transparent response newtype in `src/api/error.rs`. Validation uses HTTP 400,
-missing records use 404, and unexpected failures use 500 with
+missing records use 404, and unexpected or observability failures use 500 with
 `internal server error`. Provider details are logged privately.
 `cargo lint --errors-only` audits these contracts independently.
 
@@ -333,6 +337,166 @@ OpenAPI uses `/api` as its server URL and keeps operation paths relative to it.
 With `DEBUG=true`, Swagger UI remains at `/docs/swagger/` and the document at
 `/docs/openapi.json`.
 
+## Diagnostic logging
+
+`shared::observability` is an opt-in module of the existing shared library,
+enabled by the root app's `shared/observability` feature. It adds no crate or
+workspace member. This requested host utility is an exception to shared's
+otherwise provider-independent contracts: SDK dependencies stay behind the
+feature, with no layer dependencies. Building domain/application alone does not
+enable it. The one service executable, `app`, initializes logging in bootstrap;
+the development-only `rslint` CLI keeps its functional diagnostic output.
+
+The remote pipeline is `tracing` → subscriber → `OpenTelemetryTracingBridge` →
+SDK `BatchLogProcessor` → OTLP HTTP/protobuf → VictoriaLogs. Business code emits
+events without logger injection or transport knowledge. Metrics, distributed
+trace exporters, persistent queues, backend deployment, hot reload, and logging
+UI remain outside this diagnostic-logging capability.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `LOGGING_PROVIDER` | `opentelemetry` | `opentelemetry`, `console`, `both`, or `disabled` |
+| `RUST_LOG` | `info` | Tracing directives, including module/span directives |
+| `LOGGING_CONSOLE_FORMAT` | `json` | Console only: `json`, `pretty`, or `compact` |
+| `OTEL_SERVICE_NAME` | Executable package name (`app`) | Deployment-specific service name |
+| `OTEL_RESOURCE_ATTRIBUTES` | Empty in code; development environment in `.env.tpl` | Comma-separated `key=value` resource attributes |
+| `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` | `http/protobuf` | The only configured protocol |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | `http://victorialogs:9428/insert/opentelemetry/v1/logs` | Full absolute HTTP(S) logs URL; no path is appended |
+| `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` | `10000` | HTTP timeout, milliseconds |
+| `OTEL_BLRP_MAX_QUEUE_SIZE` | `2048` | Maximum queued records |
+| `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` | `512` | Maximum records per export, at most queue size |
+| `OTEL_BLRP_SCHEDULE_DELAY` | `5000` | Batch interval, milliseconds |
+
+HiQLite loads `.env` without overriding process variables. `AppConfig` then
+passes an environment lookup to `ObservabilityConfig::from_lookup`, the single
+application parser for these settings. Explicit settings precede executable
+metadata and shared defaults. Service-name precedence is `OTEL_SERVICE_NAME`,
+resource attribute `service.name`, then executable package name. An empty final
+name is an error. `service.version` always comes from the executable's
+`CARGO_PKG_VERSION`, overriding resource attributes. No instance ID is generated.
+
+Resource attributes use SDK 0.33.1's string-pair convention: split on commas and
+the first `=`, trim whitespace, preserve remaining `=` and percent escapes
+literally, and keep the last duplicate key. Malformed pairs and empty keys are
+rejected rather than silently ignored. Do not put secrets in attributes.
+Console/disabled ignore remote endpoint, protocol, attributes, queue, and timeout
+settings; remote-only/disabled ignore console format. Provider, filter, and
+service name are validated for every mode. Invalid configuration returns
+`shared::Error` without echoing the supplied values.
+
+For local output:
+
+```dotenv
+LOGGING_PROVIDER=console
+LOGGING_CONSOLE_FORMAT=pretty
+RUST_LOG=debug
+```
+
+For both outputs with the application on the host:
+
+```dotenv
+LOGGING_PROVIDER=both
+RUST_LOG=info,application=debug
+OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:9428/insert/opentelemetry/v1/logs
+```
+
+The `victorialogs` hostname requires a shared Docker network; otherwise override
+the URL with an address reachable from the process. Each downstream service
+sets its own `OTEL_SERVICE_NAME` or uses its executable's package name. Restart
+after changing settings.
+
+The public API is `ObservabilityConfig::from_lookup(...)`,
+`init(&config, ServiceMetadata::new(name, version)) -> Result<ObservabilityGuard, shared::Error>`,
+and `guard.shutdown().await -> Result<(), shared::Error>`. Pass
+`env!("CARGO_PKG_NAME")` and `env!("CARGO_PKG_VERSION")` from the executable.
+Importing the module does not initialize it. Global registration is fallible;
+duplicates return `ObservabilityInit` and clean up the resources just created.
+No `log` facade bridge is installed.
+
+All fallible work after init runs inside `run_application`. Server drain and
+database shutdown precede the final event and logging shutdown. Blocking SDK
+shutdown and console guard disposal run on `spawn_blocking`. Cleanup errors
+never replace an earlier application/startup error. Logging failures use an
+independent stderr path. `Drop` starts a best-effort cleanup thread if explicit
+shutdown was skipped; process exit can interrupt it.
+
+Console includes timestamps, levels, targets, messages, structured fields, and
+format-supported span context. Its worker queue holds 2048 write buffers and
+drops new writes when full. Worker disposal requests a flush, with
+tracing-appender's 100 ms shutdown-send and 1000 ms acknowledgment waits; a
+blocked writer can outlive these waits.
+
+The remote queue drops new records when full. SDK batches export at the size
+threshold or interval and drain at shutdown. The exporter explicitly receives
+the standard reqwest blocking client with Rustls TLS and the configured HTTP
+timeout. Retries are explicitly disabled: one export attempt per batch, with
+failed batches discarded by the SDK. Backend availability is never checked at
+startup; export errors never become business errors.
+
+SDK targets are excluded from remote export. SDK worker suppression is
+supplemented by a marker installed through the dedicated reqwest client's
+connector layer when its private runtime is constructed. The remote filter
+excludes that marked thread, leaving application HTTP diagnostics on other
+threads enabled. This prevents HTTP debug/trace feedback without globally
+filtering HTTP targets. SDK warning/error event names go directly to stderr at
+most once per 30 seconds, independently of `RUST_LOG`; payloads, URLs, and
+private fields are omitted. Remote-only mode does not enable a console sink.
+
+Logging shutdown uses an SDK deadline of 15 seconds, followed by console
+disposal (approximately 1.1 seconds maximum). A timeout does not cancel an
+in-flight export or its worker. The default queue can require four batches plus
+an in-flight batch; at the 10-second HTTP timeout it can exceed this shutdown
+budget and lose remaining records. Server drain allows another 10 seconds;
+HiQLite allows up to 20 seconds for database cleanup. Use a container stop grace of at least
+60 seconds with defaults, leaving time for database cleanup, and adjust for
+deployment settings/backlog. Longer container grace alone does not extend the
+15-second logging deadline.
+
+Emit searchable fields directly on events:
+
+```rust
+tracing::info!(operation = "create_item", outcome = "success", "Operation completed");
+```
+
+The bridge maps messages to body and event fields to typed attributes; `%`/`?`
+fields may become strings. Plain `tracing` spans do not create remote trace/span
+IDs or copy span fields onto every event. No experimental enrichment is enabled.
+Avoid passwords, tokens, authorization headers, connection strings, request
+bodies, and personal data in events. Use `#[instrument(skip_all)]` and explicit
+safe fields when instrumenting sensitive inputs. Crash/SIGKILL can lose buffered
+records. There is no exactly-once or durable-delivery guarantee; diagnostic logs
+do not replace transactional audit records.
+
+Resolved versions: `tracing` 0.1.44; `tracing-subscriber` 0.3.23 (registry,
+env-filter, fmt, JSON); `tracing-appender` 0.2.5; OpenTelemetry API, SDK, OTLP,
+bridge 0.33.1; `reqwest` 0.13.5 (blocking, Rustls); `tower` 0.5.3 (connector
+layer); `url` 2.5.8. OTLP defaults are disabled; explicit features are logs,
+HTTP/protobuf, blocking reqwest, Rustls, and internal diagnostics. Upstream
+`http-proto` transitively enables trace/metrics support; no such providers or
+exporters are instantiated. Explicitly supplying the blocking client preserves
+compatibility if other HTTP client features later unify.
+
+Shared tests decode real mock-HTTP protobuf payloads and check URL, content type,
+severity, body, resources, typed fields, filters, both outputs, batching/flush,
+bounded loss, disabled mode, unreachable/slow/error backends, and duplicate init.
+Global-subscriber tests use child processes without mutating parent environment
+variables. Host lifecycle tests cover success and errors after init, including
+final-event flush. CI requires no VictoriaLogs. Real ingestion has not been
+verified; no existing instance was available on local port 9428. For an E2E
+check, emit a unique marker, shut down the service, query the marker, and inspect
+message, service name, severity, and event fields.
+
+Verification on 2026-11-30 passed all 119 workspace tests, formatting, workspace
+checking, `cargo lint --errors-only`, and `cargo lint` (including Clippy with
+warnings denied). Five real-process probes passed: console/SIGTERM, both/SIGINT
+with the backend down, disabled/SIGTERM, listener-bind startup failure, and
+invalid logging configuration. Successful probes exercised Item create, update,
+and delete; database shutdown logs preceded the final application event.
+
+References: [SDK batch processor](https://docs.rs/opentelemetry_sdk/0.33.1/opentelemetry_sdk/logs/struct.BatchLogProcessor.html),
+[bridge mapping](https://docs.rs/opentelemetry-appender-tracing/0.33.1/opentelemetry_appender_tracing/),
+[VictoriaLogs ingestion](https://docs.victoriametrics.com/victorialogs/data-ingestion/opentelemetry/).
+
 ## Container image
 
 The Dockerfile separates dependency compilation from application source:
@@ -383,7 +547,7 @@ runtime.
 docker run --rm --name app \
   --publish 13000:13000 \
   --mount type=volume,source=app-data,target=/data \
-  --stop-timeout 30 \
+  --stop-timeout 60 \
   app:local
 ```
 

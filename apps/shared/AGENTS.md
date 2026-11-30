@@ -20,6 +20,10 @@ and domain re-export it; transport statuses remain presentation-owned.
 
 ## Boundaries
 
+- The requested `observability` module is an opt-in host utility exception:
+  SDK/transport dependencies remain behind the `observability` feature, enabled
+  by executables. Keep initialization at the composition root and business code
+  limited to `tracing` events, without introducing layer dependencies.
 - Depend on no other layer crate.
 - Use only foundational libraries such as `uuid`, `thiserror`, and `async-trait`.
 - Declare infrastructure interfaces in `src/ports/`, grouped by capability.

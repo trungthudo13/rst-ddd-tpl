@@ -1,3 +1,5 @@
+#[path = "../tests/host/bootstrap_tests.rs"]
+mod bootstrap_tests;
 #[path = "../tests/host/fixtures.rs"]
 mod fixtures;
 #[path = "../tests/host/repository.rs"]

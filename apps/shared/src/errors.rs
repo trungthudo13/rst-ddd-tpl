@@ -8,6 +8,12 @@ pub enum Error {
     InvalidId,
     #[error("item {0} was not found")]
     NotFound(Uuid),
+    #[error("invalid observability configuration: {0}")]
+    ObservabilityConfig(String),
+    #[error("observability initialization failed: {0}")]
+    ObservabilityInit(String),
+    #[error("observability shutdown failed: {0}")]
+    ObservabilityShutdown(String),
     #[error("unexpected failure: {0}")]
     Unexpected(String),
 }

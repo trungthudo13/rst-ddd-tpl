@@ -11,6 +11,11 @@ and infrastructure libraries. Explicit layer-owned mapper directories preserve
 representation boundaries, enforced by `cargo lint`. Replace or extend Item with
 your own business modules and services.
 
+Diagnostic logging defaults to OTLP HTTP/protobuf into VictoriaLogs. Set
+`LOGGING_PROVIDER=console` for local console output, `both` for both outputs, or
+`disabled` to turn them off. See [logging configuration and lifecycle](ARCHITECTURE.md#diagnostic-logging)
+for defaults, delivery limits, and verification.
+
 See [Architecture](ARCHITECTURE.md) for module responsibilities, separation
 rationale, and instructions to run and adapt the template.
 

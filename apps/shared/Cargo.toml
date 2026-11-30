@@ -4,7 +4,39 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 
+[features]
+observability = [
+    "dep:opentelemetry",
+    "dep:opentelemetry-appender-tracing",
+    "dep:opentelemetry-otlp",
+    "dep:opentelemetry_sdk",
+    "dep:reqwest",
+    "dep:tokio",
+    "dep:tower",
+    "dep:tracing",
+    "dep:tracing-appender",
+    "dep:tracing-subscriber",
+    "dep:url",
+]
+
 [dependencies]
 async-trait = "0.1.89"
+opentelemetry = { version = "0.33.1", default-features = false, features = ["logs", "internal-logs"], optional = true }
+opentelemetry-appender-tracing = { version = "0.33.1", default-features = false, optional = true }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["logs", "http-proto", "reqwest-blocking-client", "reqwest-rustls", "internal-logs"], optional = true }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["logs", "internal-logs"], optional = true }
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls"], optional = true }
 thiserror = "2.0"
+tokio = { version = "1.54", features = ["rt"], optional = true }
+tower = { version = "0.5.3", default-features = false, optional = true }
+tracing = { version = "0.1", optional = true }
+tracing-appender = { version = "0.2.5", optional = true }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "registry", "fmt", "env-filter", "json", "ansi"], optional = true }
+url = { version = "2.5", optional = true }
 uuid = "1.18"
+
+[dev-dependencies]
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "logs"] }
+prost = "0.14"
+serde_json = "1.0"
+tokio = { version = "1.54", features = ["macros", "rt", "time"] }
