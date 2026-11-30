@@ -4,21 +4,24 @@ Applies to `apps/domain/`.
 
 ## Responsibility and rationale
 
-Own entities, aggregate roots, invariants, and domain behavior. Keeping these
-rules independent of transport and storage ensures that HTTP, gRPC, and future
-entry points enforce the same behavior. Infrastructure interfaces are centralized
-in shared rather than declared in domain.
+Enforce business rules, invariants, and state transitions through domain objects,
+including entities and aggregate roots. Keeping these rules independent of
+transport and storage ensures that HTTP and future entry points enforce the same
+behavior. Infrastructure interfaces are centralized in shared rather than
+declared in domain.
 
 The demo entity is `entities/item.rs`. `Error` is a shared contract
 re-exported by domain. `shared::ItemRepository` exchanges an associated entity
 type, which its consumers bind to `Item`. Add value objects, domain services,
 and domain events only when actual business behavior requires them.
+`Item` is the single domain representation; boundary mappers use its public
+getters and validated constructor directly.
 
 ## Boundaries
 
 - Depend only on `shared` and domain-supporting value libraries such as `uuid`;
   never import application, infrastructure, or presentation.
-- Do not import Axum, Tonic, HiQLite, transport serialization, or HTTP status types.
+- Do not import Axum, HiQLite, transport serialization, or HTTP status types.
 - Do not include SQL, connections, retries, provider configuration, network calls,
   commands/queries, DTOs, persistence rows, or use-case orchestration.
 - Constructors and behavior must protect private entity fields. A failed state
@@ -28,8 +31,9 @@ and domain events only when actual business behavior requires them.
 
 ## Mappers
 
-- Create explicit capability-specific mappers under `src/mappers/` for entity ↔
-  business-model and domain-value conversions, including both directions.
+- Add capability-specific mappers under `src/mappers/` only when an actual use
+  case needs conversions between distinct domain types. Add another domain
+  representation only when it needs different data from the entity.
 - Domain services must delegate representation conversion to these mappers while
   retaining ownership of business rules and business validation. Reconstructed
   entities must pass through validated domain construction.

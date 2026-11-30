@@ -51,6 +51,11 @@ impl<R: ItemRepository<Entity = Item> + ?Sized> CreateItemHandler<R> {
             .unwrap_or_default();
         let item = item::from_create(command, Uuid::new_v4(), created_at)?;
         self.repository.save(&item).await?;
+        tracing::info!(
+            operation = "create_item",
+            outcome = "success",
+            "Operation completed"
+        );
         Ok(item)
     }
 }

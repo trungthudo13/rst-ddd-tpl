@@ -32,4 +32,5 @@ rustc-ice-*.txt
 .env.*
 !.env.tpl
 .data/
-.code-review-graph/
+
+__pycache__

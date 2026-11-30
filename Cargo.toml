@@ -23,16 +23,12 @@ hiqlite = { version = "0.16.0", default-features = false, features = ["sqlite", 
 hyper = { version = "1.12.0", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1.21", features = ["server-auto", "server-graceful", "service", "tokio"] }
 infrastructure = { path = "apps/infrastructure" }
-prost = "0.14.5"
 serde = { version = "1.0", features = ["derive"] }
-shared = { path = "apps/shared" }
+shared = { path = "apps/shared", features = ["observability"] }
 tokio = { version = "1.54", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
-tonic = { version = "0.14.9", features = ["transport"] }
-tonic-prost = "0.14.9"
 tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["timeout", "trace"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 utoipa = { version = "6.0.0", features = ["axum_extras"] }
 utoipa-swagger-ui = { version = "10.0.2", features = ["axum", "vendored"] }
 uuid = "1.18"
@@ -41,7 +37,3 @@ uuid = "1.18"
 async-trait = "0.1.89"
 serde_json = "1.0"
 uuid = { version = "1.18", features = ["v4"] }
-
-[build-dependencies]
-protoc-bin-vendored = "3.3.0"
-tonic-prost-build = "0.14.9"

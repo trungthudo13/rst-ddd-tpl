@@ -5,6 +5,10 @@ Applies to `src/tests/` and its child modules. Follow the
 
 ## Purpose and boundaries
 
+- Verify presentation's request reception, format validation, use-case invocation,
+  and HTTP response mapping. Keep business-rule and state-transition tests in
+  domain, orchestration and transaction-scope tests in application, and concrete
+  integration tests in infrastructure.
 - Use this folder for unit tests of middleware rules, mapper contracts, and
   handler request/response contracts.
 - Use mock data and mock dependencies with controlled results. Keep tests
@@ -60,6 +64,6 @@ Applies to `src/tests/` and its child modules. Follow the
 - Run `cargo fmt --all -- --check`, `cargo check --workspace --locked --all-targets`,
   `cargo test --workspace --locked --all-targets`, and `cargo lint` from the root.
 
-Host route composition, Swagger gating, complete CRUD workflows, and generated
-gRPC clients belong under `tests/host/`, registered by `src/integration_tests.rs`.
+Host route composition, Swagger gating, and complete CRUD workflows belong under
+`tests/host/`, registered by `src/integration_tests.rs`.
 Follow [the integration-test rules](../../tests/AGENTS.md).

@@ -4,7 +4,6 @@ use std::{
 };
 
 use super::{
-    GRPC_MAPPER,
     HTTP_ADAPTER,
     SHARED_FILE,
     Source,
@@ -21,9 +20,6 @@ const HTTP_ACTION: &str = "use application::Error; pub struct ApiError(pub appli
                            into_response(self) -> axum::response::Response { match self.0 { \
                            Error::StudyDoesNotExist => todo!(), Error::Unexpected(_) => todo!() } \
                            } }";
-const GRPC_ACTION: &str = "fn map_error(error: application::Error) -> tonic::Status { match error \
-                           { application::Error::StudyDoesNotExist => todo!(), \
-                           application::Error::Unexpected(_) => todo!() } }";
 
 fn sources(files: &[(&str, &str)]) -> Vec<Source> {
     let mut sources = Vec::new();
@@ -164,60 +160,14 @@ fn allows_api_wrapper_results_only_in_http_presentation() {
         );
     }
     let source = "use app::api::error::ApiError; fn run() -> Result<(), ApiError> { todo!() }";
-    for path in
-        ["src/middlewares/auth.rs", "src/internal/mappers/example.rs", "apps/domain/src/example.rs"]
-    {
+    for path in ["src/middlewares/auth.rs", "apps/domain/src/example.rs"] {
         assert!(!inspect(&[definition, (path, source)]).is_empty(), "{path}");
     }
 }
 
 #[test]
-fn allows_tonic_only_at_rpc_response_boundaries() {
-    let source =
-        "use tonic::{Response, Status}; fn call() -> Result<Response<Value>, Status> { todo!() }";
-    assert!(inspect(&[("src/internal/handlers/crf/example.rs", source)]).is_empty());
-    for path in ["src/internal/mappers/example.rs", "apps/domain/src/example.rs"] {
-        assert!(!inspect(&[(path, source)]).is_empty(), "{path}");
-    }
-    assert!(
-        !inspect(&[(
-            "src/internal/handlers/example.rs",
-            "fn helper() -> Result<(), tonic::Status> { todo!() }"
-        )])
-        .is_empty()
-    );
-    assert!(
-        !inspect(&[(
-            "src/internal/mappers/example.rs",
-            "impl TryFrom<()> for Value { type Error = tonic::Status; fn try_from(_: ()) -> \
-             Result<Self, Self::Error> { todo!() } }"
-        )])
-        .is_empty()
-    );
-}
-
-#[test]
-fn adding_a_shared_variant_requires_actions_in_every_existing_transport_mapper() {
-    let errors = inspect(&[
-        (
-            SHARED_FILE,
-            "pub enum Error { StudyDoesNotExist, Unexpected(String), NewFailure }",
-        ),
-        (GRPC_MAPPER, GRPC_ACTION),
-    ]);
-    for path in [HTTP_ADAPTER, GRPC_MAPPER] {
-        assert!(
-            errors.iter().any(|error| error.path == path && error.reason.contains("NewFailure")),
-            "{errors:?}"
-        );
-    }
-}
-
-#[test]
-fn rest_only_service_does_not_require_an_internal_grpc_mapper() {
-    let sources = sources(&[]);
-    assert!(sources.iter().all(|source| source.path != GRPC_MAPPER));
-    assert!(violations(&sources).is_empty());
+fn adding_a_shared_variant_requires_an_explicit_http_error_action() {
+    assert!(inspect(&[]).is_empty());
     let errors = inspect(&[(
         SHARED_FILE,
         "pub enum Error { StudyDoesNotExist, Unexpected(String), NewFailure }",
@@ -227,24 +177,21 @@ fn rest_only_service_does_not_require_an_internal_grpc_mapper() {
             .iter()
             .any(|error| error.path == HTTP_ADAPTER && error.reason.contains("NewFailure"))
     );
-    assert!(errors.iter().all(|error| error.path != GRPC_MAPPER));
 }
 
 #[test]
-fn present_grpc_mappers_require_explicit_defined_error_actions() {
-    assert!(inspect(&[(GRPC_MAPPER, GRPC_ACTION)]).is_empty());
-    let missing = "fn map_error(error: application::Error) -> tonic::Status { match error { \
-                   application::Error::StudyDoesNotExist => todo!() } }";
-    assert!(inspect(&[(GRPC_MAPPER, missing)]).iter().any(|error| {
-        error.path == GRPC_MAPPER
+fn http_error_adapter_requires_explicit_defined_error_actions() {
+    let missing = HTTP_ACTION.replace("Error::Unexpected(_) => todo!()", "");
+    assert!(inspect(&[(HTTP_ADAPTER, &missing)]).iter().any(|error| {
+        error.path == HTTP_ADAPTER
             && error.reason.contains("missing explicit unguarded variants: Unexpected")
     }));
-    let undefined = "fn map_error(error: application::Error) -> tonic::Status { match error { \
-                     application::Error::StudyDoesNotExist => todo!(), \
-                     application::Error::Unexpected(_) => todo!(), application::Error::NotDefined \
-                     => todo!() } }";
-    assert!(inspect(&[(GRPC_MAPPER, undefined)]).iter().any(|error| {
-        error.path == GRPC_MAPPER
+    let undefined = HTTP_ACTION.replace(
+        "Error::Unexpected(_) => todo!()",
+        "Error::Unexpected(_) => todo!(), Error::NotDefined => todo!()",
+    );
+    assert!(inspect(&[(HTTP_ADAPTER, &undefined)]).iter().any(|error| {
+        error.path == HTTP_ADAPTER
             && error.reason.contains("undefined shared error variant NotDefined")
     }));
 }
@@ -330,7 +277,7 @@ fn guarded_variants_do_not_count_as_complete_handling() {
 }
 
 #[test]
-fn requires_a_real_production_canonical_enum_and_transport_mappers() {
+fn requires_a_real_production_canonical_enum_and_http_error_adapter() {
     for source in ["", "pub struct Error;", "#[cfg(test)] pub enum Error { Unexpected }"] {
         assert!(!inspect(&[(SHARED_FILE, source)]).is_empty(), "{source}");
     }
@@ -352,9 +299,13 @@ fn requires_a_real_production_canonical_enum_and_transport_mappers() {
     let without_http: Vec<_> =
         sources.into_iter().filter(|source| source.path != HTTP_ADAPTER).collect();
     assert!(violations(&without_http).iter().any(|violation| violation.path == HTTP_ADAPTER));
-    for path in [HTTP_ADAPTER, GRPC_MAPPER] {
-        assert!(!inspect(&[(path, "fn map(error: application::Error) { todo!() }")]).is_empty());
-    }
+    assert!(
+        !inspect(&[(
+            HTTP_ADAPTER,
+            "fn map(error: application::Error) { todo!() }"
+        )])
+        .is_empty()
+    );
 }
 
 #[test]
@@ -473,19 +424,16 @@ fn test_exemptions_follow_module_reachability_instead_of_directory_names() {
 }
 
 #[test]
-fn unrelated_exhaustive_matches_cannot_replace_real_transport_actions() {
-    for (path, action) in [
-        (
-            HTTP_ADAPTER,
-            "pub struct ApiError(pub application::Error); impl axum::response::IntoResponse for \
-             ApiError { fn into_response(self) -> axum::response::Response { match Some(self.0) { \
-             _ => todo!() } } }",
-        ),
-        (
-            GRPC_MAPPER,
-            "fn map_error(error: application::Error) -> tonic::Status { match Some(error) { _ => \
-             todo!() } }",
-        ),
+fn unrelated_exhaustive_matches_cannot_replace_real_http_error_actions() {
+    for action in [
+        "pub struct ApiError(pub application::Error); impl axum::response::IntoResponse for \
+         ApiError { fn into_response(self) -> axum::response::Response { match Some(self.0) { _ \
+         => todo!() } } }",
+        "pub struct ApiError(pub application::Error); impl axum::response::IntoResponse for \
+         ApiError { fn into_response(self) -> axum::response::Response { let decoy = \
+         application::Error::StudyDoesNotExist; match decoy { \
+         application::Error::StudyDoesNotExist => (), application::Error::Unexpected(_) => () }; \
+         todo!() } }",
     ] {
         let source = format!(
             "{action} fn unrelated(error: application::Error) {{ match error {{ \
@@ -493,43 +441,27 @@ fn unrelated_exhaustive_matches_cannot_replace_real_transport_actions() {
              }} }}"
         );
         assert!(
-            inspect(&[(path, &source)]).iter().any(|violation| {
-                violation.path == path
+            inspect(&[(HTTP_ADAPTER, &source)]).iter().any(|violation| {
+                violation.path == HTTP_ADAPTER
                     && violation.reason.contains("central transport error adapter")
             }),
-            "{path}: {:?}",
-            inspect(&[(path, &source)])
+            "{:?}",
+            inspect(&[(HTTP_ADAPTER, &source)])
         );
     }
-    let same_function = "fn map_error(error: application::Error) -> tonic::Status { let decoy = \
-                         application::Error::StudyDoesNotExist; match decoy { \
-                         application::Error::StudyDoesNotExist => (), \
-                         application::Error::Unexpected(_) => () }; todo!() }";
-    assert!(
-        inspect(&[(GRPC_MAPPER, same_function)]).iter().any(|violation| {
-            violation.path == GRPC_MAPPER
-                && violation.reason.contains("central transport error adapter")
-        })
-    );
 }
 
 #[test]
-fn both_transport_mappers_reject_wildcard_and_binding_error_actions() {
+fn http_error_adapter_rejects_wildcard_and_binding_error_actions() {
     for pattern in ["_", "error"] {
-        let http = format!(
+        let source = format!(
             "pub struct ApiError(pub application::Error); impl axum::response::IntoResponse for \
              ApiError {{ fn into_response(self) -> axum::response::Response {{ match self.0 {{ \
              {pattern} => todo!() }} }} }}"
         );
-        let grpc = format!(
-            "fn map_error(error: application::Error) -> tonic::Status {{ match error {{ {pattern} \
-             => todo!() }} }}"
-        );
-        for (path, source) in [(HTTP_ADAPTER, http), (GRPC_MAPPER, grpc)] {
-            assert!(inspect(&[(path, &source)]).iter().any(|violation| {
-                violation.path == path && violation.reason.contains("catch-all")
-            }));
-        }
+        assert!(inspect(&[(HTTP_ADAPTER, &source)]).iter().any(|violation| {
+            violation.path == HTTP_ADAPTER && violation.reason.contains("catch-all")
+        }));
     }
 }
 
@@ -589,7 +521,6 @@ fn scans_service_sources_only_and_reports_positions_without_writing() {
         ),
         ("apps/application/src/lib.rs", "pub use shared::Error;"),
         (HTTP_ADAPTER, HTTP_ACTION),
-        (GRPC_MAPPER, GRPC_ACTION),
         (
             "src/main.rs",
             "\nfn failure() -> Result<(), String> { todo!() }",

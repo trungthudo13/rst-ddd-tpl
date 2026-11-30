@@ -18,6 +18,12 @@ impl IntoResponse for ApiError {
             | Error::InvalidId => (StatusCode::BAD_REQUEST, "invalid item id"),
             | Error::EmptyTitle => (StatusCode::BAD_REQUEST, "item title cannot be empty"),
             | Error::NotFound(_) => (StatusCode::NOT_FOUND, "item not found"),
+            | Error::ObservabilityConfig(diagnostic)
+            | Error::ObservabilityInit(diagnostic)
+            | Error::ObservabilityShutdown(diagnostic) => {
+                tracing::error!(%diagnostic, "observability failed");
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal server error")
+            }
             | Error::Unexpected(diagnostic) => {
                 tracing::error!(%diagnostic, "request failed");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal server error")

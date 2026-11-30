@@ -42,6 +42,11 @@ impl<R: ItemRepository<Entity = Item> + ?Sized> UpdateItemHandler<R> {
             self.repository.find(command.id).await?.ok_or(Error::NotFound(command.id))?;
         item.rename(command.title)?;
         self.repository.update(&item).await?;
+        tracing::info!(
+            operation = "update_item",
+            outcome = "success",
+            "Operation completed"
+        );
         Ok(item)
     }
 }

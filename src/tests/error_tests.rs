@@ -5,13 +5,9 @@ use axum::{
     response::IntoResponse,
 };
 use serde_json::json;
-use tonic::Code;
 use uuid::Uuid;
 
-use crate::{
-    api::error::ApiError,
-    internal::mappers::errors::map_error,
-};
+use crate::api::error::ApiError;
 
 #[tokio::test]
 async fn every_service_error_has_a_safe_http_response() {
@@ -32,6 +28,21 @@ async fn every_service_error_has_a_safe_http_response() {
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal server error",
         ),
+        (
+            Error::ObservabilityConfig("private configuration diagnostic".into()),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal server error",
+        ),
+        (
+            Error::ObservabilityInit("private initialization diagnostic".into()),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal server error",
+        ),
+        (
+            Error::ObservabilityShutdown("private shutdown diagnostic".into()),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal server error",
+        ),
     ];
     for (error, status, message) in cases {
         let response = ApiError::from(error).into_response();
@@ -40,32 +51,5 @@ async fn every_service_error_has_a_safe_http_response() {
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body, json!({"error": message}));
-    }
-}
-
-#[test]
-fn every_service_error_has_a_safe_grpc_status() {
-    let cases = [
-        (Error::InvalidId, Code::InvalidArgument, "invalid item id"),
-        (
-            Error::EmptyTitle,
-            Code::InvalidArgument,
-            "item title cannot be empty",
-        ),
-        (
-            Error::NotFound(Uuid::nil()),
-            Code::NotFound,
-            "item not found",
-        ),
-        (
-            Error::Unexpected("private database diagnostic".into()),
-            Code::Internal,
-            "internal server error",
-        ),
-    ];
-    for (error, code, message) in cases {
-        let status = map_error(error);
-        assert_eq!(status.code(), code);
-        assert_eq!(status.message(), message);
     }
 }

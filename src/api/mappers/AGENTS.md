@@ -5,12 +5,15 @@ presentation, and architecture instructions before changing code.
 
 ## Purpose and ownership
 
+- Support presentation's request-format validation and HTTP response mapping.
+  Handlers invoke use cases; application coordinates dependencies and transaction
+  boundaries; domain enforces business rules, invariants, and state transitions.
 - Presentation mappers translate API schemas to and from application commands
   and queries, including path parameters and authenticated request context.
 - Presentation mappers translate API schemas to and from domain business models
   and application results. Keep entity behavior and business validation in domain.
 - Presentation mappers translate API schemas to and from domain entities through
-  their public domain-owned projection and validated construction APIs. Entities
+  their public getters and validated construction APIs. Entities
   belong to domain; persistence models belong to infrastructure. Infrastructure
   model to entity conversions stay in infrastructure. Do not depend on
   infrastructure or expose its private persistence models in presentation.

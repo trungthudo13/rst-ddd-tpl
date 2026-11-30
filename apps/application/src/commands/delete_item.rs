@@ -38,6 +38,11 @@ impl<R: ItemRepository<Entity = Item> + ?Sized> DeleteItemHandler<R> {
         command: DeleteItemCommand,
     ) -> Result<(), Error> {
         self.repository.delete(command.id).await?;
+        tracing::info!(
+            operation = "delete_item",
+            outcome = "success",
+            "Operation completed"
+        );
         Ok(())
     }
 }

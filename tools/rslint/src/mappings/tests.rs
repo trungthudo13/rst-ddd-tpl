@@ -73,7 +73,6 @@ fn host_runtime_errors_can_be_handled_where_they_occur() {
     for path in [
         "apps/application/src/service.rs",
         "src/api/handlers/example.rs",
-        "src/internal/handlers/example.rs",
         "apps/infrastructure/src/adapter.rs",
         "apps/shared/src/service.rs",
     ] {
